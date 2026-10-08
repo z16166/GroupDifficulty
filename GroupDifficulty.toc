@@ -1,0 +1,17 @@
+## Interface: 120100, 120105
+## Title: Group Difficulty
+## Title-zhCN: 副本难度
+## Title-zhTW: 副本難度
+## Notes: Shows your dungeon and raid difficulty. Party dungeon difficulty follows the leader; raid difficulty follows the raid leader.
+## Notes-zhCN: 同时显示5人副本与团队副本难度。小队中5人副本跟随队长，团队中团队副本跟随团长。左键拖动可移动。
+## Notes-zhTW: 同時顯示5人副本與團隊副本難度。小隊中5人副本跟隨隊長，團隊中團隊副本跟隨團長。左鍵拖曳可移動。
+## Version: 1.0.0
+## Author: GroupDifficulty
+## SavedVariables: GroupDifficultyDB
+## OptionalDeps: ElvUI
+## AllowLoadGameType: standard
+## Category-enUS: Dungeons & Raids
+## Category-zhCN: 地下城和团队副本
+## Category-zhTW: 地城與團隊
+
+GroupDifficulty.lua
