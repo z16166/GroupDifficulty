@@ -380,13 +380,23 @@ local function PaintDifficulty(fs, icon, name, hex, tag)
 	fs:SetText(text)
 end
 
+-- Lockdown begins after PLAYER_REGEN_DISABLED and ends before PLAYER_REGEN_ENABLED.
+-- InCombatLockdown() is still the previous state while those events are running.
+local inCombat = false
+
 local function PaintCombat()
-	if InCombatLockdown() then
+	if inCombat then
 		combatText:SetText(L.inCombat)
 		combatText:SetTextColor(1, 0.18, 0.18)
 	else
 		combatText:SetText(L.outOfCombat)
 		combatText:SetTextColor(0.2, 0.9, 0.28)
+	end
+end
+
+local function AdoptLockdown()
+	if InCombatLockdown() then
+		inCombat = true
 	end
 end
 
@@ -465,11 +475,19 @@ local function ShowTooltip()
 		return
 	end
 
+	if not inCombat then
+		AdoptLockdown()
+		if inCombat then
+			PaintCombat()
+			Layout()
+		end
+	end
+
 	GameTooltip:SetOwner(frame, TooltipAnchor(frame))
 	GameTooltip:ClearLines()
 	GameTooltip:SetText(L.title, 1, 1, 1)
 	GameTooltip:AddLine(GroupStateText(), 0.65, 0.8, 1)
-	if InCombatLockdown() then
+	if inCombat then
 		GameTooltip:AddLine(L.inCombat, 1, 0.18, 0.18)
 	else
 		GameTooltip:AddLine(L.outOfCombat, 0.2, 0.9, 0.28)
@@ -732,6 +750,7 @@ local function Initialize()
 	end
 
 	InitDB()
+	inCombat = InCombatLockdown() and true or false
 	if not pcall(ApplySkin) then
 		pcall(ApplyFallbackSkin)
 	end
@@ -752,6 +771,7 @@ local function ScheduleUpdate(delay)
 	pendingTimer = C_Timer.NewTimer(delay or 0.1, function()
 		pendingTimer = nil
 		if ready then
+			AdoptLockdown()
 			UpdateDisplay()
 		end
 	end)
@@ -788,6 +808,7 @@ frame:SetScript("OnEvent", function(_, event)
 		return
 	end
 	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+		inCombat = event == "PLAYER_REGEN_DISABLED"
 		UpdateDisplay()
 		return
 	end
@@ -830,7 +851,7 @@ SlashCmdList.GROUPDIFFICULTY = function(msg)
 
 	UpdateDisplay()
 	Print(GroupStateText())
-	if InCombatLockdown() then
+	if inCombat then
 		Print("|cffff2e2e" .. L.inCombat .. "|r")
 	else
 		Print("|cff33e647" .. L.outOfCombat .. "|r")
