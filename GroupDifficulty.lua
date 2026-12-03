@@ -6,12 +6,11 @@
 	5 人小队：5 人副本难度跟随队长，团队副本难度仍是自己的设置。
 	团队：团队副本难度跟随团长，5 人副本难度仍是自己的设置。
 	离开队伍或转换队伍类型后，会回到上面对应的规则。
+	同一行末尾显示战斗状态。/gd map 隐藏或恢复其他插件的小地图按钮。
 ]]
 
-local ADDON_NAME = "GroupDifficulty"
-
 local frame = CreateFrame("Frame", "GroupDifficultyFrame", UIParent, "BackdropTemplate")
-frame:SetSize(180, 46)
+frame:SetSize(160, 22)
 frame:SetFrameStrata("HIGH")
 frame:SetFrameLevel(50)
 frame:SetClampedToScreen(true)
@@ -20,22 +19,18 @@ frame:EnableMouse(true)
 frame:RegisterForDrag("LeftButton")
 frame:Hide()
 
-local dungeonLabel = frame:CreateFontString(nil, "OVERLAY")
-local dungeonValue = frame:CreateFontString(nil, "OVERLAY")
-local raidLabel = frame:CreateFontString(nil, "OVERLAY")
-local raidValue = frame:CreateFontString(nil, "OVERLAY")
+local dungeonText = frame:CreateFontString(nil, "OVERLAY")
+local raidText = frame:CreateFontString(nil, "OVERLAY")
+local combatText = frame:CreateFontString(nil, "OVERLAY")
 
-local fontStrings = { dungeonLabel, dungeonValue, raidLabel, raidValue }
+local fontStrings = { dungeonText, raidText, combatText }
 for i = 1, #fontStrings do
 	fontStrings[i]:SetJustifyH("LEFT")
 	fontStrings[i]:SetWordWrap(false)
 end
 
-dungeonLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -8)
-raidLabel:SetPoint("TOPLEFT", dungeonLabel, "BOTTOMLEFT", 0, -4)
-
-local dungeonIcon = CreateAtlasMarkup and CreateAtlasMarkup("Dungeon", 16, 16) or ""
-local raidIcon = CreateAtlasMarkup and CreateAtlasMarkup("Raid", 16, 16) or ""
+local dungeonIcon = CreateAtlasMarkup and CreateAtlasMarkup("Dungeon", 14, 14) or ""
+local raidIcon = CreateAtlasMarkup and CreateAtlasMarkup("Raid", 14, 14) or ""
 
 local locale = GetLocale()
 local L = {
@@ -55,10 +50,15 @@ local L = {
 	followRaidLeaderAnon = "Following the raid leader",
 	partyLeaderTag = "Leader",
 	raidLeaderTag = "Leader",
+	inCombat = "In Combat",
+	outOfCombat = "Not in Combat",
 	dragHint = "Drag with the left mouse button to move.",
 	resetHint = "/gd reset — reset position",
 	resetDone = "Position reset.",
-	chatHint = "Drag the panel to move it. /gd reset resets the position.",
+	mapHidden = "Addon minimap buttons hidden.",
+	mapShown = "Addon minimap buttons shown.",
+	mapHint = "/gd map — show or hide addon minimap buttons",
+	chatHint = "Drag the panel to move it. /gd reset resets the position. /gd map toggles addon minimap buttons.",
 }
 
 if locale == "zhCN" then
@@ -78,10 +78,15 @@ if locale == "zhCN" then
 	L.followRaidLeaderAnon = "跟随团长"
 	L.partyLeaderTag = "队长"
 	L.raidLeaderTag = "团长"
+	L.inCombat = "战斗中"
+	L.outOfCombat = "未进战斗"
 	L.dragHint = "左键拖动可移动位置"
 	L.resetHint = "/gd reset 重置位置"
 	L.resetDone = "位置已重置。"
-	L.chatHint = "左键拖动面板移动位置。/gd reset 重置位置。"
+	L.mapHidden = "已隐藏其他插件的小地图按钮。"
+	L.mapShown = "已显示其他插件的小地图按钮。"
+	L.mapHint = "/gd map 显示或隐藏其他插件的小地图按钮"
+	L.chatHint = "左键拖动面板移动位置。/gd reset 重置位置。/gd map 切换小地图按钮。"
 elseif locale == "zhTW" then
 	L.title = "副本難度"
 	L.dungeon = "5人副本"
@@ -99,10 +104,15 @@ elseif locale == "zhTW" then
 	L.followRaidLeaderAnon = "跟隨團長"
 	L.partyLeaderTag = "隊長"
 	L.raidLeaderTag = "團長"
+	L.inCombat = "戰鬥中"
+	L.outOfCombat = "未進戰鬥"
 	L.dragHint = "左鍵拖曳可移動位置"
 	L.resetHint = "/gd reset 重置位置"
 	L.resetDone = "位置已重置。"
-	L.chatHint = "左鍵拖曳面板移動位置。/gd reset 重置位置。"
+	L.mapHidden = "已隱藏其他插件的小地圖按鈕。"
+	L.mapShown = "已顯示其他插件的小地圖按鈕。"
+	L.mapHint = "/gd map 顯示或隱藏其他插件的小地圖按鈕"
+	L.chatHint = "左鍵拖曳面板移動位置。/gd reset 重置位置。/gd map 切換小地圖按鈕。"
 end
 
 local VALID_POINTS = {
@@ -157,6 +167,9 @@ local function InitDB()
 	if type(db.y) ~= "number" then
 		db.y = DEFAULTS.y
 	end
+	if type(db.hideMinimapButtons) ~= "boolean" then
+		db.hideMinimapButtons = true
+	end
 end
 
 local function ApplyPosition()
@@ -198,7 +211,7 @@ end
 local function ApplyFallbackFont()
 	local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 	for i = 1, #fontStrings do
-		fontStrings[i]:SetFont(font, 14, "OUTLINE")
+		fontStrings[i]:SetFont(font, 13, "OUTLINE")
 	end
 end
 
@@ -213,20 +226,6 @@ local function ApplyFallbackSkin()
 	ApplyFallbackFont()
 end
 
-local function LabelColorCode()
-	if C_AddOns.IsAddOnLoaded("ElvUI") then
-		local E = unpack(ElvUI)
-		local hex = E and E.media and E.media.hexvaluecolor
-		if type(hex) == "string" and hex ~= "" then
-			if string.sub(hex, 1, 2) == "|c" then
-				return hex
-			end
-			return "|c" .. hex
-		end
-	end
-	return "|cff1784d1"
-end
-
 local function ApplySkin()
 	local skinned = false
 	if C_AddOns.IsAddOnLoaded("ElvUI") then
@@ -235,20 +234,13 @@ local function ApplySkin()
 			frame:SetTemplate("Transparent")
 			skinned = true
 		end
-		if dungeonLabel.FontTemplate then
+		if dungeonText.FontTemplate then
 			local style = E.db and E.db.general and E.db.general.fontStyle or nil
 			for i = 1, #fontStrings do
-				fontStrings[i]:FontTemplate(nil, 14, style)
+				fontStrings[i]:FontTemplate(nil, 13, style)
 			end
 		else
 			ApplyFallbackFont()
-		end
-		if E.valueColorUpdateFuncs then
-			E.valueColorUpdateFuncs[ADDON_NAME] = function()
-				if ready then
-					UpdateDisplay()
-				end
-			end
 		end
 	end
 
@@ -380,16 +372,22 @@ local function WithIcon(icon, text)
 	return text
 end
 
-local function PaintLabel(fs, icon, text)
-	fs:SetText(WithIcon(icon, LabelColorCode() .. text .. "|r"))
-end
-
-local function PaintValue(fs, name, hex, tag)
-	local text = "|c" .. hex .. name .. "|r"
+local function PaintDifficulty(fs, icon, name, hex, tag)
+	local text = WithIcon(icon, "|c" .. hex .. name .. "|r")
 	if tag then
-		text = text .. "  |cff9a9a9a" .. tag .. "|r"
+		text = text .. " |cff9a9a9a" .. tag .. "|r"
 	end
 	fs:SetText(text)
+end
+
+local function PaintCombat()
+	if InCombatLockdown() then
+		combatText:SetText(L.inCombat)
+		combatText:SetTextColor(1, 0.18, 0.18)
+	else
+		combatText:SetText(L.outOfCombat)
+		combatText:SetTextColor(0.2, 0.9, 0.28)
+	end
 end
 
 local function TextWidth(fs)
@@ -409,18 +407,20 @@ local function TextHeight(fs)
 end
 
 local function Layout()
-	local labelWidth = math.max(TextWidth(dungeonLabel), TextWidth(raidLabel))
-	local valueWidth = math.max(TextWidth(dungeonValue), TextWidth(raidValue))
-	local gap = 12
+	local gap = 8
+	local padX = 6
+	local padY = 3
 
-	dungeonValue:ClearAllPoints()
-	dungeonValue:SetPoint("LEFT", dungeonLabel, "LEFT", labelWidth + gap, 0)
-	raidValue:ClearAllPoints()
-	raidValue:SetPoint("LEFT", raidLabel, "LEFT", labelWidth + gap, 0)
+	dungeonText:ClearAllPoints()
+	dungeonText:SetPoint("LEFT", frame, "LEFT", padX, 0)
+	raidText:ClearAllPoints()
+	raidText:SetPoint("LEFT", dungeonText, "RIGHT", gap, 0)
+	combatText:ClearAllPoints()
+	combatText:SetPoint("LEFT", raidText, "RIGHT", gap, 0)
 
-	local width = 8 + labelWidth + gap + valueWidth + 10
-	local height = 8 + TextHeight(dungeonLabel) + 4 + TextHeight(raidLabel) + 8
-	frame:SetSize(math.max(width, 120), math.max(height, 36))
+	local width = padX + TextWidth(dungeonText) + gap + TextWidth(raidText) + gap + TextWidth(combatText) + padX
+	local height = padY + math.max(TextHeight(dungeonText), TextHeight(raidText), TextHeight(combatText)) + padY
+	frame:SetSize(math.max(width, 40), math.max(height, 18))
 end
 
 UpdateDisplay = function()
@@ -434,10 +434,9 @@ UpdateDisplay = function()
 	snapshot.raidHex = raidHex
 	snapshot.raidSource = DifficultySource("raid")
 
-	PaintLabel(dungeonLabel, dungeonIcon, L.dungeon)
-	PaintLabel(raidLabel, raidIcon, L.raid)
-	PaintValue(dungeonValue, dungeonName, dungeonHex, FollowerTag("dungeon"))
-	PaintValue(raidValue, raidName, raidHex, FollowerTag("raid"))
+	PaintDifficulty(dungeonText, dungeonIcon, dungeonName, dungeonHex, FollowerTag("dungeon"))
+	PaintDifficulty(raidText, raidIcon, raidName, raidHex, FollowerTag("raid"))
+	PaintCombat()
 	Layout()
 end
 
@@ -470,6 +469,11 @@ local function ShowTooltip()
 	GameTooltip:ClearLines()
 	GameTooltip:SetText(L.title, 1, 1, 1)
 	GameTooltip:AddLine(GroupStateText(), 0.65, 0.8, 1)
+	if InCombatLockdown() then
+		GameTooltip:AddLine(L.inCombat, 1, 0.18, 0.18)
+	else
+		GameTooltip:AddLine(L.outOfCombat, 0.2, 0.9, 0.28)
+	end
 	GameTooltip:AddLine(" ")
 
 	local dr, dg, db = HexToRGB(snapshot.dungeonHex)
@@ -483,6 +487,7 @@ local function ShowTooltip()
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine(L.dragHint, 0.45, 0.75, 1, true)
 	GameTooltip:AddLine(L.resetHint, 0.45, 0.75, 1, true)
+	GameTooltip:AddLine(L.mapHint, 0.45, 0.75, 1, true)
 	GameTooltip:Show()
 end
 
@@ -510,6 +515,211 @@ frame:SetScript("OnDragStop", function(self)
 	SavePosition()
 end)
 
+-- Launcher buttons sit on the minimap rim. Pins, mail, and the queue eye stay put.
+local watchedButtons = {}
+local dbIconHooked = false
+local minimapTicker
+
+local IGNORE_EXACT = {
+	AddonCompartmentFrame = true,
+	ExpansionLandingPageMinimapButton = true,
+	GarrisonLandingPageMinimapButton = true,
+	QueueStatusMinimapButton = true,
+	QueueStatusButton = true,
+	ElvUI_MinimapHolder = true,
+	ElvUI_MinimapClickHandler = true,
+	ElvUI_MinimapClusterHolder = true,
+	ElvUI_MinimapClusterBackdrop = true,
+	MinimapPanel = true,
+}
+
+local function IsIgnoredName(name)
+	if not name or name == "" then
+		return false
+	end
+	if IGNORE_EXACT[name] then
+		return true
+	end
+	if string.sub(name, 1, 7) == "MiniMap" then
+		return true
+	end
+	if string.sub(name, 1, 15) == "TTMinimapButton" then
+		return true
+	end
+	if string.sub(name, 1, 13) == "HandyNotesPin" then
+		return true
+	end
+	if string.sub(name, 1, 12) == "GatherMatePin" or string.sub(name, 1, 10) == "GatherNote" then
+		return true
+	end
+	if string.find(name, "Pin", 1, true) or string.find(name, "POI", 1, true) then
+		return true
+	end
+	return false
+end
+
+local function IsLauncher(button, name)
+	if name and string.sub(name, 1, 12) == "LibDBIcon10_" then
+		return true
+	end
+	if name and IsIgnoredName(name) then
+		return false
+	end
+	if name then
+		if string.find(name, "MinimapButton", 1, true) then
+			return true
+		end
+		if string.sub(name, -8) == "-Minimap" then
+			return true
+		end
+		return false
+	end
+	if not button.IsObjectType or not button:IsObjectType("Button") then
+		return false
+	end
+	if button:GetParent() ~= Minimap then
+		return false
+	end
+	local w, h = button:GetSize()
+	if not w or not h or w < 16 or h < 16 or w > 48 or h > 48 or math.abs(w - h) > 8 then
+		return false
+	end
+	return button:GetScript("OnClick") ~= nil or button:GetScript("OnMouseUp") ~= nil
+end
+
+local function ApplyButtonHidden(button)
+	if not GroupDifficultyDB or not GroupDifficultyDB.hideMinimapButtons then
+		return
+	end
+	if button.__gdAllow then
+		return
+	end
+	if button.__gdWasShown == nil then
+		button.__gdWasShown = button:IsShown() and true or false
+	end
+	if not button.__gdHooked then
+		button.__gdHooked = true
+		hooksecurefunc(button, "Show", function(self)
+			if not GroupDifficultyDB or not GroupDifficultyDB.hideMinimapButtons or self.__gdAllow or self.__gdHiding then
+				return
+			end
+			self.__gdHiding = true
+			self:Hide()
+			self.__gdHiding = false
+		end)
+	end
+	if button:IsShown() then
+		button:Hide()
+	end
+	watchedButtons[button] = true
+end
+
+local function ConsiderButton(button)
+	if type(button) ~= "table" or not button.GetObjectType then
+		return
+	end
+	if button.IsForbidden and button:IsForbidden() then
+		return
+	end
+	if button.IsProtected and button:IsProtected() then
+		return
+	end
+	local name = button.GetName and button:GetName() or nil
+	if not IsLauncher(button, name) then
+		return
+	end
+	ApplyButtonHidden(button)
+end
+
+local function GetDBIcon()
+	if not LibStub then
+		return nil
+	end
+	local ok, lib = pcall(LibStub, "LibDBIcon-1.0", true)
+	if ok then
+		return lib
+	end
+end
+
+local function HookDBIcon()
+	if dbIconHooked then
+		return
+	end
+	local lib = GetDBIcon()
+	if not lib or type(lib.Register) ~= "function" then
+		return
+	end
+	dbIconHooked = true
+	hooksecurefunc(lib, "Register", function(_, name)
+		local button = lib.GetMinimapButton and lib:GetMinimapButton(name)
+		if button then
+			pcall(ConsiderButton, button)
+		end
+	end)
+end
+
+local function ScanChildren(parent)
+	if not parent or not parent.GetChildren then
+		return
+	end
+	local children = { parent:GetChildren() }
+	for i = 1, #children do
+		pcall(ConsiderButton, children[i])
+	end
+end
+
+local function ScanMinimapButtons()
+	if not GroupDifficultyDB or not GroupDifficultyDB.hideMinimapButtons then
+		return
+	end
+	HookDBIcon()
+	local lib = GetDBIcon()
+	if lib and type(lib.objects) == "table" then
+		for _, button in pairs(lib.objects) do
+			pcall(ConsiderButton, button)
+		end
+	end
+	if Minimap then
+		ScanChildren(Minimap)
+	end
+	if MinimapBackdrop then
+		ScanChildren(MinimapBackdrop)
+	end
+	if MinimapCluster then
+		ScanChildren(MinimapCluster)
+	end
+end
+
+local function RestoreMinimapButtons()
+	for button in pairs(watchedButtons) do
+		local leaveHidden = button.db and button.db.hide
+		if button.__gdWasShown and not leaveHidden then
+			button.__gdAllow = true
+			pcall(button.Show, button)
+			button.__gdAllow = false
+		end
+	end
+end
+
+local function SetMinimapButtonsHidden(hidden)
+	GroupDifficultyDB.hideMinimapButtons = hidden and true or false
+	if GroupDifficultyDB.hideMinimapButtons then
+		ScanMinimapButtons()
+		Print(L.mapHidden)
+	else
+		RestoreMinimapButtons()
+		Print(L.mapShown)
+	end
+end
+
+local function StartMinimapSweep()
+	ScanMinimapButtons()
+	if minimapTicker then
+		return
+	end
+	minimapTicker = C_Timer.NewTicker(3, ScanMinimapButtons)
+end
+
 local function Initialize()
 	if ready then
 		return
@@ -524,6 +734,7 @@ local function Initialize()
 	ready = true
 	frame:Show()
 	C_Timer.After(0, UpdateDisplay)
+	StartMinimapSweep()
 end
 
 local pendingTimer
@@ -570,6 +781,14 @@ frame:SetScript("OnEvent", function(_, event)
 		ScheduleGroupSync()
 		return
 	end
+	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+		UpdateDisplay()
+		return
+	end
+	if event == "ADDON_LOADED" then
+		ScanMinimapButtons()
+		return
+	end
 	ScheduleUpdate(0.15)
 end)
 
@@ -581,6 +800,9 @@ frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 frame:RegisterEvent("GROUP_JOINED")
 frame:RegisterEvent("GROUP_LEFT")
 frame:RegisterEvent("PARTY_LEADER_CHANGED")
+frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("ADDON_LOADED")
 
 SLASH_GROUPDIFFICULTY1 = "/gd"
 SLASH_GROUPDIFFICULTY2 = "/groupdifficulty"
@@ -590,13 +812,23 @@ SlashCmdList.GROUPDIFFICULTY = function(msg)
 	end
 
 	msg = strtrim(msg or "")
-	if msg == "重置" or string.lower(msg) == "reset" then
+	local lower = string.lower(msg)
+	if msg == "重置" or lower == "reset" then
 		ResetPosition()
+		return
+	end
+	if lower == "map" or lower == "minimap" or lower == "buttons" or msg == "小地图" or msg == "按钮" then
+		SetMinimapButtonsHidden(not GroupDifficultyDB.hideMinimapButtons)
 		return
 	end
 
 	UpdateDisplay()
 	Print(GroupStateText())
+	if InCombatLockdown() then
+		Print("|cffff2e2e" .. L.inCombat .. "|r")
+	else
+		Print("|cff33e647" .. L.outOfCombat .. "|r")
+	end
 	Print(string.format("%s：%s（%s）", L.dungeon, snapshot.dungeonName, snapshot.dungeonSource))
 	Print(string.format("%s：%s（%s）", L.raid, snapshot.raidName, snapshot.raidSource))
 	Print(L.chatHint)
