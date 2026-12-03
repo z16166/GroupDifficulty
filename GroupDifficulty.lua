@@ -42,6 +42,8 @@ local L = {
 	party = "5-player party",
 	raidGroup = "Raid group",
 	selfSetting = "Your own setting",
+	dungeonKept = "The game left dungeon difficulty on a scenario. Showing your last 5-player difficulty.",
+	dungeonKeptUnknown = "The game left dungeon difficulty on a scenario. That is not a 5-player difficulty.",
 	youArePartyLeader = "You are the party leader",
 	youAreRaidLeader = "You are the raid leader",
 	followPartyLeader = "Following party leader: %s",
@@ -70,6 +72,8 @@ if locale == "zhCN" then
 	L.party = "5人小队"
 	L.raidGroup = "团队"
 	L.selfSetting = "个人设置"
+	L.dungeonKept = "游戏仍把5人副本难度停在场景战役，这里显示上次的5人副本难度。"
+	L.dungeonKeptUnknown = "游戏仍把5人副本难度停在场景战役，这不是5人副本难度。"
 	L.youArePartyLeader = "你是队长，全队使用这个5人副本难度"
 	L.youAreRaidLeader = "你是团长，全团使用这个团队副本难度"
 	L.followPartyLeader = "跟随队长：%s"
@@ -96,6 +100,8 @@ elseif locale == "zhTW" then
 	L.party = "5人小隊"
 	L.raidGroup = "團隊"
 	L.selfSetting = "個人設定"
+	L.dungeonKept = "遊戲仍把5人副本難度停在場景戰役，這裡顯示上次的5人副本難度。"
+	L.dungeonKeptUnknown = "遊戲仍把5人副本難度停在場景戰役，這不是5人副本難度。"
 	L.youArePartyLeader = "你是隊長，全隊使用這個5人副本難度"
 	L.youAreRaidLeader = "你是團長，全團使用這個團隊副本難度"
 	L.followPartyLeader = "跟隨隊長：%s"
@@ -169,6 +175,9 @@ local function InitDB()
 	end
 	if type(db.hideMinimapButtons) ~= "boolean" then
 		db.hideMinimapButtons = true
+	end
+	if type(db.lastPartyDifficulty) ~= "number" or db.lastPartyDifficulty <= 0 then
+		db.lastPartyDifficulty = nil
 	end
 end
 
@@ -339,6 +348,44 @@ local TIMEWALKING = {
 	[151] = true,
 }
 
+local function DifficultyGroupType(difficultyID)
+	if not difficultyID or difficultyID <= 0 then
+		return nil
+	end
+	local _, groupType = GetDifficultyInfo(difficultyID)
+	if type(groupType) ~= "string" or groupType == "" then
+		return nil
+	end
+	return groupType
+end
+
+local function RememberPartyDifficulty(difficultyID)
+	if GetGroupMode() == "party" and not UnitIsGroupLeader("player") then
+		return
+	end
+	if type(GroupDifficultyDB) == "table" then
+		GroupDifficultyDB.lastPartyDifficulty = difficultyID
+	end
+end
+
+-- Scenarios overwrite the dungeon difficulty setting and often leave it there after you exit.
+local function DungeonDifficultyForDisplay()
+	local id = GetDungeonDifficultyID()
+	local groupType = DifficultyGroupType(id)
+	if groupType == nil or groupType == "party" then
+		if groupType == "party" then
+			RememberPartyDifficulty(id)
+		end
+		return id
+	end
+
+	local saved = GroupDifficultyDB and GroupDifficultyDB.lastPartyDifficulty
+	if DifficultyGroupType(saved) == "party" then
+		return saved, L.dungeonKept
+	end
+	return nil, L.dungeonKeptUnknown
+end
+
 local function DescribeDifficulty(difficultyID)
 	if not difficultyID or difficultyID <= 0 then
 		return L.unknown, "ff9d9d9d"
@@ -434,12 +481,13 @@ local function Layout()
 end
 
 UpdateDisplay = function()
-	local dungeonName, dungeonHex = DescribeDifficulty(GetDungeonDifficultyID())
+	local dungeonID, dungeonNote = DungeonDifficultyForDisplay()
+	local dungeonName, dungeonHex = DescribeDifficulty(dungeonID)
 	local raidName, raidHex = DescribeDifficulty(GetRaidDifficultyID())
 
 	snapshot.dungeonName = dungeonName
 	snapshot.dungeonHex = dungeonHex
-	snapshot.dungeonSource = DifficultySource("dungeon")
+	snapshot.dungeonSource = dungeonNote or DifficultySource("dungeon")
 	snapshot.raidName = raidName
 	snapshot.raidHex = raidHex
 	snapshot.raidSource = DifficultySource("raid")
