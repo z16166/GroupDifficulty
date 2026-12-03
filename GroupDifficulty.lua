@@ -515,13 +515,13 @@ frame:SetScript("OnDragStop", function(self)
 	SavePosition()
 end)
 
--- Launcher buttons sit on the minimap rim. Pins, mail, and the queue eye stay put.
+-- Launcher buttons sit on the minimap rim, including Blizzard's addon compartment.
+-- Pins, mail, and the queue eye stay put.
 local watchedButtons = {}
 local dbIconHooked = false
 local minimapTicker
 
 local IGNORE_EXACT = {
-	AddonCompartmentFrame = true,
 	ExpansionLandingPageMinimapButton = true,
 	GarrisonLandingPageMinimapButton = true,
 	QueueStatusMinimapButton = true,
@@ -559,6 +559,9 @@ local function IsIgnoredName(name)
 end
 
 local function IsLauncher(button, name)
+	if name == "AddonCompartmentFrame" then
+		return true
+	end
 	if name and string.sub(name, 1, 12) == "LibDBIcon10_" then
 		return true
 	end
@@ -687,6 +690,9 @@ local function ScanMinimapButtons()
 	end
 	if MinimapCluster then
 		ScanChildren(MinimapCluster)
+	end
+	if AddonCompartmentFrame then
+		pcall(ConsiderButton, AddonCompartmentFrame)
 	end
 end
 
