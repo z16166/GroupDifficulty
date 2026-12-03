@@ -484,16 +484,35 @@ UpdateDisplay = function()
 	local dungeonID, dungeonNote = DungeonDifficultyForDisplay()
 	local dungeonName, dungeonHex = DescribeDifficulty(dungeonID)
 	local raidName, raidHex = DescribeDifficulty(GetRaidDifficultyID())
+	local dungeonSource = dungeonNote or DifficultySource("dungeon")
+	local raidSource = DifficultySource("raid")
+	local dungeonTag = FollowerTag("dungeon")
+	local raidTag = FollowerTag("raid")
+
+	if snapshot.dungeonName == dungeonName
+		and snapshot.dungeonHex == dungeonHex
+		and snapshot.dungeonSource == dungeonSource
+		and snapshot.dungeonTag == dungeonTag
+		and snapshot.raidName == raidName
+		and snapshot.raidHex == raidHex
+		and snapshot.raidSource == raidSource
+		and snapshot.raidTag == raidTag
+		and snapshot.inCombat == inCombat then
+		return
+	end
 
 	snapshot.dungeonName = dungeonName
 	snapshot.dungeonHex = dungeonHex
-	snapshot.dungeonSource = dungeonNote or DifficultySource("dungeon")
+	snapshot.dungeonSource = dungeonSource
+	snapshot.dungeonTag = dungeonTag
 	snapshot.raidName = raidName
 	snapshot.raidHex = raidHex
-	snapshot.raidSource = DifficultySource("raid")
+	snapshot.raidSource = raidSource
+	snapshot.raidTag = raidTag
+	snapshot.inCombat = inCombat
 
-	PaintDifficulty(dungeonText, dungeonIcon, dungeonName, dungeonHex, FollowerTag("dungeon"))
-	PaintDifficulty(raidText, raidIcon, raidName, raidHex, FollowerTag("raid"))
+	PaintDifficulty(dungeonText, dungeonIcon, dungeonName, dungeonHex, dungeonTag)
+	PaintDifficulty(raidText, raidIcon, raidName, raidHex, raidTag)
 	PaintCombat()
 	Layout()
 end
@@ -805,12 +824,15 @@ local function Initialize()
 	ApplyPosition()
 	UpdateDisplay()
 	ready = true
+	lastGroupMode = GetGroupMode()
 	frame:Show()
 	C_Timer.After(0, UpdateDisplay)
 	StartMinimapSweep()
 end
 
 local pendingTimer
+local groupFollowUp
+local lastGroupMode
 
 local function ScheduleUpdate(delay)
 	if pendingTimer then
@@ -825,14 +847,15 @@ local function ScheduleUpdate(delay)
 	end)
 end
 
-local function ScheduleGroupSync()
+-- One later read. The game often applies the new difficulty after the join or leave event.
+local function RefreshSoon()
 	UpdateDisplay()
-	C_Timer.After(0.6, function()
-		if ready then
-			UpdateDisplay()
-		end
-	end)
-	C_Timer.After(1.5, function()
+	if groupFollowUp then
+		groupFollowUp:Cancel()
+		groupFollowUp = nil
+	end
+	groupFollowUp = C_Timer.NewTimer(1, function()
+		groupFollowUp = nil
 		if ready then
 			UpdateDisplay()
 		end
@@ -851,8 +874,22 @@ frame:SetScript("OnEvent", function(_, event)
 		UpdateDisplay()
 		return
 	end
-	if event == "GROUP_JOINED" or event == "GROUP_LEFT" or event == "PARTY_LEADER_CHANGED" then
-		ScheduleGroupSync()
+	if event == "GROUP_JOINED" or event == "GROUP_LEFT" then
+		lastGroupMode = GetGroupMode()
+		RefreshSoon()
+		return
+	end
+	if event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then
+		local mode = GetGroupMode()
+		local changed = lastGroupMode ~= mode
+		lastGroupMode = mode
+		if changed or event == "PARTY_LEADER_CHANGED" then
+			RefreshSoon()
+		end
+		return
+	end
+	if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" or event == "LOADING_SCREEN_DISABLED" then
+		UpdateDisplay()
 		return
 	end
 	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
@@ -871,6 +908,7 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
 frame:RegisterEvent("LOADING_SCREEN_DISABLED")
+frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 frame:RegisterEvent("GROUP_JOINED")
 frame:RegisterEvent("GROUP_LEFT")
